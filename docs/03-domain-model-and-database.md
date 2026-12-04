@@ -1,16 +1,18 @@
 # 03 — Domain Model and Database
 
 ## 1. Modeling rules
-- PostgreSQL is canonical storage.
+- Cloud Firestore is canonical storage for the current application; Firebase Authentication is the identity source.
+- Owner data lives under `users/{uid}` and authorization always uses the Firebase UID from a verified token.
 - Neural Canvas nodes/edges are projections of graph entities/relationships.
 - A source entry remains authoritative; extracted summaries are derivatives.
-- Use UUID primary keys, timestamps in UTC, foreign keys and indexes.
-- Use migrations for all schema changes.
+- Store Firestore timestamps as timestamps, not client-formatted strings; store the memory's event date as `YYYY-MM-DD` or `null`.
+- Validate every client-writable document with Firestore Security Rules and backend request schemas.
+- The previous PostgreSQL schema and Alembic history are retained only for the explicit one-time migration tool.
 
 ## 2. Main entities
 ### Identity
-- `users`: id, email, password_hash, role, created_at, status.
-- `owner_profiles`: user_id, display_name, timezone, profile_settings.
+- Firebase Authentication owns account credentials and the stable `uid`.
+- `users/{uid}` may contain display metadata; it never stores passwords or service credentials.
 - `beneficiaries`: id, owner_id, user_id or invited_email, display_name, status.
 
 ### Diary and integrity
@@ -18,6 +20,12 @@
 - `entry_versions`: id, entry_id, version_number, content, created_at, created_by, change_reason.
 - `entry_tags`: id, entry_id, tag.
 - Use append-only semantics for original content and version history.
+
+### Owner memories and retrieval
+- `users/{uid}/memories/{memoryId}`: `title`, `text`, `category`, `date`, `createdAt`, `updatedAt`, and `versionNumber`.
+- `users/{uid}/memories/{memoryId}/versions/{versionId}`: immutable snapshots containing `versionNumber`, `title`, `text`, `category`, `date`, and `createdAt`.
+- Memory edits append a version; memory creation, updates, and deletion pass through the authenticated backend so the prompt cache is invalidated.
+- No embeddings or vector index are used. The backend reads the authenticated owner's newest memories within a prompt-size cap.
 
 ### Memory graph
 - `memory_candidates`: id, owner_id, candidate_type, payload, origin_type, review_status, confidence_label, source_entry_id, extracted_at, reviewed_at, reviewed_by.
@@ -32,9 +40,10 @@
 - `adaptation_feedback`: id, owner_id, conversation_id, feedback_type, details, created_at.
 
 ### AI conversations
-- `conversations`: id, owner_id, title, created_at, updated_at, mode.
-- `messages`: id, conversation_id, role, content, created_at, provider_metadata.
-- `message_citations`: id, message_id, source_entry_id, quoted_excerpt, citation_label.
+- `users/{uid}/conversations/{conversationId}`: `title`, `createdAt`, `updatedAt`.
+- `users/{uid}/conversations/{conversationId}/messages/{messageId}`: `role`, `text`, `createdAt`, `memoryIdsUsed`, and `memorySources`.
+- `memorySources` stores validated `{id, title, snippet}` snapshots so old conversations retain their source links if a memory is later edited or deleted.
+- The backend reads only the verified owner's conversation history and memories and writes chat messages with Firebase Admin.
 
 ### Voice
 - `voice_records`: id, owner_id, storage_key, duration_seconds, recorded_at, consent_confirmed, status.

@@ -11,7 +11,7 @@
 8. Actions MVP: proposal-based; every action requires explicit owner confirmation.
 9. AI Presence: dedicated animated visual interface; CSS/SVG/canvas first, advanced 3D later.
 10. Archive: export conversations, memories and authorized archive packages.
-11. Architecture: modular monolith, PostgreSQL source of truth, Prolog for access decisions.
+11. Architecture: modular monolith, Firebase Authentication and Firestore as the identity/data source of truth, Prolog for access decisions. The former PostgreSQL schema is retained only as a migration source.
 
 ## Important unresolved choices
 - Will transcription use hosted API or local Whisper-compatible runtime?

@@ -35,7 +35,7 @@ A beneficiary can access only records allowed by the owner's frozen policy after
 - Nodes for people, memories, places, topics, documents, tasks and conversations.
 - Typed relationships between nodes.
 - Search, filters, details panel and source navigation.
-- Canvas layout is not the source of truth; graph data in PostgreSQL is.
+- Canvas layout is not the source of truth; owner-scoped records in Cloud Firestore are.
 
 ### Companion AI
 - Ground answers in records the current user may access.

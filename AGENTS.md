@@ -12,11 +12,11 @@ You are contributing to BayMax, a BSCS thesis prototype. Read the relevant docs 
 - BayMax must never claim to be the owner or impersonate a deceased owner.
 
 ## Architecture rules
-- Use a modular monolith: one frontend, one backend, one PostgreSQL database.
+- Use a modular monolith: one frontend, one backend, with Firebase Authentication and Cloud Firestore.
 - Keep modules separated by domain; do not introduce microservices without an approved architecture decision.
-- PostgreSQL is the source of truth. The canvas is a visualization, not the canonical memory store.
+- Cloud Firestore is the source of truth. The canvas is a visualization, not the canonical memory store.
 - Keep API contracts and frontend types synchronized.
-- Use migrations for schema changes. Never silently mutate production schema.
+- Validate Firestore data with security rules and backend schemas; do not silently change the document contract.
 - Use environment variables for secrets. Never commit API keys or credentials.
 
 ## Security invariants

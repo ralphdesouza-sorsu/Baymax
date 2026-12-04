@@ -1,8 +1,7 @@
-from sqlalchemy import text
-from sqlalchemy.orm import Session
+from google.cloud.firestore_v1 import Client as FirestoreClient
 
 
-def database_is_available(db_session: Session) -> bool:
-    """Return whether the configured database accepts a minimal query."""
-    db_session.execute(text("SELECT 1"))
+def firestore_is_available(client: FirestoreClient) -> bool:
+    """Return whether Firestore accepts a minimal scoped query."""
+    client.collection("users").limit(1).get()
     return True

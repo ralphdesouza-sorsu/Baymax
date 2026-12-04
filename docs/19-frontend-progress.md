@@ -1,66 +1,75 @@
 # BayMax frontend progress and handoff
 
-Updated: 2026-11-23
+Updated: 2026-12-03
 
 ## Current state
 
-The frontend is a responsive, browser-only product prototype using the approved warm BayMax-inspired visual direction. The header provides persistent Light/Dark theme selection. Application routes cover Home, Conversations, My memories, Neural canvas, Review queue, Actions, Archive, Legacy vault, and Settings.
+The responsive React/Vite/TypeScript UI keeps the existing BayMax design and routes. Firebase Authentication now owns sign-in, and frontend repositories encapsulate Firestore reads and conversation creation. Memory writes and Gemini chat go through FastAPI so the backend can verify the Firebase ID token, enforce owner scoping, preserve memory versions, and invalidate its memory prompt cache.
 
-The demo interactions are intentionally local except for the Conversations page, which stores its chat in browser local storage and sends a short recent chat history to the Gemini Developer API through a server-side FastAPI endpoint. The chat does not retrieve BayMax memories or persist to a backend. The owner can add/delete sample memories, approve/dismiss sample memory suggestions, confirm/dismiss sample actions, choose a companion tone, and download the browser's demo memories as JSON. The Neural Canvas now has an interactive React Flow sample graph with category filters, pan/zoom controls, a node detail panel, and a list fallback. Its contents and links are fictional sample data, not a real or persisted graph. The Legacy Vault is informational only.
+The active Firestore document paths are:
 
-Local storage is not a secure store and must not be used for real personal or legacy data. The user-facing shell identifies the local demo state. No authentication, database-backed storage, transcription, policy enforcement, or action execution are connected. Gemini chat is a limited demo integration: recent messages go to Google, saved BayMax records are not sent, and free-tier content may be used to improve Google's products. Do not submit sensitive or identifying information. No microphone is accessed. The image asset at `frontend/public/baymax-companion.png` is original generated artwork used in the Home hero.
+- `users/{uid}/memories/{memoryId}` — current memory fields, timestamps, and version number.
+- `users/{uid}/memories/{memoryId}/versions/{versionId}` — immutable memory snapshots.
+- `users/{uid}/conversations/{conversationId}` — conversation title and timestamps.
+- `users/{uid}/conversations/{conversationId}/messages/{messageId}` — role, text, timestamp, memory IDs used, and citation snapshots.
 
-## Verified
+Conversation context uses the newest owner memories (maximum 30 documents and 12,000 prompt characters) plus the ten most recent messages. It uses no embeddings or vector database. Gemini calls remain backend-only. Firebase Admin and Firestore Security Rules are separate security boundaries: Admin operations bypass rules, so every backend route still verifies the ID token and derives its UID from verified claims.
 
-- `cd frontend && npm run build` — passed (TypeScript project build and Vite production bundle).
-- `cd frontend && npm run lint` — passed.
-- Browser preview at `http://localhost:5173/` — rendered the Home route and its navigation, hero, sample-memory previews, and quick-start actions.
-- Browser `/settings` — rendered theme controls, companion tone selection, privacy notes, and local demo reset.
-- Theme changes update the app-wide theme and persist in browser local storage.
-- The prior frontend health-check request has been removed from the active routes; no backend connection is attempted by the new UI.
-- The interactive Neural Canvas filter, node detail panel, list/map switch, and zoom control were exercised in the browser. The canvas controls and memory labels were present in the accessibility snapshot.
-- Focused responsive/keyboard pass: at a 390px viewport the default list fits without horizontal overflow, and the optional map now keeps all four nodes inside its frame. Keyboard focus plus Enter opens a node's detail panel; map controls and node labels have accessible names.
-- `@xyflow/react` is installed as a production dependency. The canvas is dynamically loaded so its bundle remains separate from the main frontend chunk.
+Older browser-only memories remain opt-in imports from My memories. Local theme and companion-style preferences remain local. The Neural Canvas still shows fictional sample data; Review, Actions, and Legacy remain demo-only.
 
-## Current checkpoint (2026-11-23)
+## Manual Firebase console setup
 
-- Reconciled the handoff with the checked-out source: `frontend/src/App.tsx` has all nine documented routes, and `BayMaxPage.tsx` contains their local demo interactions. The current Home and Settings screens were opened in the browser; Settings clearly labels local-only storage and shows Light/Dark and companion-tone controls.
-- Fresh frontend checks passed: `npm run lint` and `npm run build`. The build emits a separate 253 kB canvas JavaScript chunk and a 293 kB main JavaScript chunk; there is no chunk-size warning now. Rolldown still warns that a dependency's `use no memo` module directive may not be preserved.
-- The Conversations route calls `POST /api/v1/ai/chat`; other frontend routes remain demo-only. The API route has no authentication, server persistence, or memory retrieval and requires a backend Gemini key. The FastAPI app can start without PostgreSQL; the database health endpoint and migrations remain unavailable until `DATABASE_URL` is configured.
-- Responsive navigation controls appear in the narrow viewport DOM. A focused 390px layout and keyboard interaction check passed for Neural Canvas; this is not a full WCAG audit or cross-browser responsive pass. No automated frontend test suite exists yet.
-- npm reported 9 moderate audit findings during installation; they have not been individually reviewed or auto-fixed.
-- The backend folder already contains an initial identity migration, health endpoint, and user/owner-profile model scaffolding. Database connectivity and migration execution have not been re-verified here.
-
-## Next frontend milestone
-
-The interactive canvas UI milestone and focused mobile/keyboard fixes are complete, but it is still a frontend prototype. Next, add a small automated frontend test suite after agreeing on and installing a test runner. Before connecting real graph data, finalize the payload for `GET /memory/canvas`; the domain entities are described in `03-domain-model-and-database.md`, but `04-api-contract.md` does not yet specify the response shape. Keep the canvas disconnected from backend, database, and AI in the meantime.
-
-## Work remaining before calling the frontend production-ready
-
-1. Replace demo state with authenticated backend APIs and server persistence after the database/API milestone.
-2. Implement actual companion/AI calls only after the approved AI/security design; retain owner review for extracted memories.
-3. Connect the canvas to an authorized graph projection only after the backend graph response contract and ownership checks are implemented; the current graph remains fictional sample data.
-4. Implement recording/transcription only behind a deliberate user action and explicit browser permission, with transcript controls and error handling.
-5. Implement the server-backed action engine and confirmation/audit lifecycle; current confirmations do not execute anything.
-6. Implement the custom policy lexer/parser/interpreter and SWI-Prolog proof-of-concept before any Legacy Vault access is claimed.
-7. Add automated frontend tests and accessibility/responsive checks across target browsers and viewport sizes.
-8. Revisit screenshot-based QA after the full canvas and real backend integrations land. Functional/design review passed, but final screenshot fidelity is blocked because the shared browser's effective CSS viewport differed from the requested capture viewport; see `design-qa.md` and its desktop, dark-theme, mobile, and reference captures.
-
-## Resume sequence
-
-1. Review this handoff and the ranked roadmap in `13-ranked-roadmap.md`.
-2. Continue the user's frontend-first scope with a small automated frontend test suite after test-runner approval; the first mobile/keyboard canvas check is complete.
-3. Keep all current flows demo-only and disconnected from backend and AI. Do not show sample content as real/persisted personal data.
-4. Before real graph integration, finalize the `/memory/canvas` response payload and authorization behavior.
-5. When the user is ready to move beyond frontend work, verify the existing backend migration/database setup and API contracts. Start the policy grammar/parser and SWI-Prolog proof-of-concept early, as required by the thesis roadmap; do not infer the undecided grammar.
-6. Replace each explicitly approved demo seam with a tested service integration, one module at a time. Preserve owner approval, data provenance, and explicit action confirmation.
+1. Create a Firebase project at [Firebase Console](https://console.firebase.google.com/).
+2. Register a **Web app** in Project settings. Copy its API key, Auth domain, Project ID, and App ID into the `VITE_FIREBASE_*` variables in the root `.env`.
+3. Create a **Cloud Firestore** database in production mode. Choose the region carefully; it cannot be changed later.
+4. In **Authentication → Sign-in method**, enable **Email/Password**. Enable **Google** if Google sign-in will be used, configure its support email, and add your local/production domains to authorized domains.
+5. In **Project settings → Service accounts**, generate a private key. Save it as `backend/firebase-service-account.json`. The repository ignores this path; never commit or expose the file. Set `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_PATH` in `.env`.
+6. Publish the repository's `firestore.rules` in **Firestore → Rules**. Review the rules before publishing. The frontend client cannot write memory versions or chat messages directly; those writes go through the authenticated backend.
+7. Obtain a Gemini key from [Google AI Studio](https://aistudio.google.com/) and set backend-only `GEMINI_API_KEY`. Review Google's Gemini data terms before sending sensitive memories.
 
 ## Run locally
 
+From the repository root in PowerShell:
+
 ```powershell
-cd frontend
-npm install
+Copy-Item .env.example .env
+# Fill the Firebase web app values, FIREBASE_PROJECT_ID, service account path, and GEMINI_API_KEY.
+
+Set-Location backend
+python -m pip install -r requirements.txt -r requirements-dev.txt
+uvicorn app.main:app --reload
+
+# In a second terminal:
+Set-Location frontend
+npm ci
 npm run dev
 ```
 
-The frontend starts on Vite's local development URL (typically `http://localhost:5173/`). No backend or database is needed for this frontend-only prototype.
+Vite reads the root `.env` via `envDir`. Open the URL printed by Vite (normally `http://localhost:5173`). Create an account with email/password or Google. All memory and conversation data is scoped to the signed-in Firebase UID.
+
+## Optional one-time PostgreSQL import
+
+The live PostgreSQL database was not available during this migration, so whether it contains records must be checked by the owner. For an existing source database, create Firebase Auth accounts first with the same normalized email addresses; old Argon2 password hashes are not imported, so users must choose/reset their Firebase passwords.
+
+Set `LEGACY_DATABASE_URL` in the root `.env`, ensure the Firebase Admin service account can access Firestore and Firebase Authentication, then run from `backend`:
+
+```powershell
+python -m app.scripts.migrate_postgres_to_firestore
+```
+
+This is a dry run and prints counts only (never memory contents or emails). If the counts are correct, run:
+
+```powershell
+python -m app.scripts.migrate_postgres_to_firestore --apply
+```
+
+Stable Firestore document IDs make repeated applies idempotent. Owners without an existing Firebase Auth account matching their PostgreSQL email are skipped and counted. PostgreSQL and Docker are not required for normal Firebase app operation.
+
+## Gemini memory smoke test
+
+1. In My memories, save a memory titled **A Sunday by the sea** with text **walked with Mum after lunch, the light was golden**, category **People & relationships**, and the matching date.
+2. In Conversations, ask **What did I do with Mum on Sunday?**
+3. Confirm BayMax answers from the saved memory and renders its **From your memories** link.
+4. Ask an unrelated question such as **What is adobo?** and confirm the answer identifies general knowledge when no saved memory was used.
+
+Backend tests and frontend checks should be run after configuring Firebase credentials and the Gemini key. No live Firebase/Gemini integration test is possible without project credentials.

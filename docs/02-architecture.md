@@ -1,7 +1,7 @@
 # 02 — Architecture
 
 ## 1. Architecture style
-Use a **modular monolith**. One React application calls one FastAPI application. FastAPI modules call shared PostgreSQL repositories and explicit domain services. The policy module invokes SWI-Prolog through a controlled adapter.
+Use a **modular monolith**. One React application uses the Firebase client SDK and calls one FastAPI application. Frontend repositories encapsulate Firestore access; backend services use Firebase Admin for token verification and chat persistence. The policy module invokes SWI-Prolog through a controlled adapter.
 
 ## 2. High-level flow
 ```text
@@ -12,10 +12,12 @@ React + Vite + TypeScript
   ├── AI Presence / Voice
   ├── Archive / Export
   └── Legacy Beneficiary Portal
-             |
-          REST API
-             |
-FastAPI Modular Backend
+       |                 |
+Firebase Auth       Cloud Firestore
+       |                 |
+       +------ REST API -+
+                 |
+         FastAPI Modular Backend
   ├── Auth & Identity
   ├── Diary & Versioning
   ├── Memory & Graph
@@ -28,13 +30,12 @@ FastAPI Modular Backend
   ├── Authorization Adapter
   └── Audit
              |
-        PostgreSQL
-             |
-     SWI-Prolog runtime
+       SWI-Prolog runtime
 ```
 
 ## 3. Backend module boundaries
-- `auth`: identities, sessions, role claims.
+- `auth`: Firebase ID token verification and identity claims.
+- `repositories`: frontend Firestore repositories and backend Admin SDK data access.
 - `diary`: entry types, immutable originals, versions.
 - `processing`: pure transformations and hash-chain helpers.
 - `memory`: candidates, approvals, entities, relationships, provenance.
@@ -50,15 +51,14 @@ FastAPI Modular Backend
 - `audit`: security and integrity events.
 
 ## 4. Critical request flow for AI Q&A
-1. Authenticate requester.
-2. Determine current mode and role.
-3. Ask authorization service what record scope is permitted.
-4. Retrieve only permitted records.
-5. Assemble context only from those records.
-6. Generate answer.
-7. Validate each citation against retrieved record IDs.
-8. Return answer and citations.
-9. Record an audit event.
+1. Verify the Firebase ID token and derive the owner UID from its claims.
+2. Resolve the conversation only beneath that UID's Firestore path.
+3. Retrieve that owner's newest memories within a strict context-size cap.
+4. Assemble context with only that owner's last ten conversation messages.
+5. Generate an answer.
+6. Validate every returned memory ID against the exact records provided to Gemini.
+7. Persist the messages and source metadata beneath the same owner path.
+8. Return the answer and citations.
 
 Never retrieve all records and ask the LLM to ignore restricted content.
 
@@ -71,7 +71,7 @@ AI proposal -> schema validation -> permission check -> confirmation UI -> expli
 ## 7. Deployment shape
 - Frontend: Vercel or another static hosting free tier.
 - Backend: Render or another Python host free tier, subject to current limits.
-- Database: PostgreSQL free tier or local Docker during development.
+- Data: Cloud Firestore; Firebase Authentication manages accounts. PostgreSQL is optional only as a legacy migration source.
 - Prolog: install SWI-Prolog in the backend environment or run locally in development.
 - Do not promise 24/7 availability from free-tier services; document sleep/quotas.
 

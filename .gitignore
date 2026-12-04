@@ -2,6 +2,10 @@
 .env
 .env.*
 !.env.example
+/firebase-service-account*.json
+/backend/firebase-service-account*.json
+**/*firebase-adminsdk*.json
+**/serviceAccount*.json
 
 # JavaScript
 frontend/node_modules/

@@ -1,11 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from firebase_admin.exceptions import FirebaseError
+from google.api_core.exceptions import GoogleAPIError
+from google.auth.exceptions import GoogleAuthError
 
+from app.api.dependencies import AuthenticatedOwner, get_current_owner
+from app.core.config import get_settings
 from app.core.errors import ErrorResponse
-from app.database.session import get_db_session
 from app.schemas.health import HealthResponse
-from app.services.health import database_is_available
+from app.services.firebase_admin import FirebaseConfigurationError, get_firestore_client
+from app.services.health import firestore_is_available
 
 router = APIRouter()
 
@@ -15,12 +18,17 @@ router = APIRouter()
     response_model=HealthResponse,
     responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": ErrorResponse}},
 )
-def get_health(db_session: Session = Depends(get_db_session)) -> HealthResponse:
+def get_health(_: AuthenticatedOwner = Depends(get_current_owner)) -> HealthResponse:
     try:
-        database_is_available(db_session)
-    except SQLAlchemyError as error:
+        firestore_is_available(get_firestore_client())
+    except (FirebaseConfigurationError, FirebaseError, GoogleAPIError, GoogleAuthError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "DATABASE_UNAVAILABLE", "message": "Database connection is unavailable."},
-        ) from error
-    return HealthResponse(status="ok", service="baymax-api", database="connected")
+            detail={"code": "FIREBASE_UNAVAILABLE", "message": "Firebase is temporarily unavailable."},
+        ) from None
+    return HealthResponse(
+        status="ok",
+        service="baymax-api",
+        firestore="connected",
+        llm_provider=get_settings().llm_provider,
+    )

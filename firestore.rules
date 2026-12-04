@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function validMemory(data) {
+      return data.keys().hasAll(['title', 'text', 'category', 'date', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'text', 'category', 'date', 'createdAt', 'updatedAt', 'versionNumber'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 16000
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 80
+        && (data.date == null || (data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.versionNumber is int && data.versionNumber >= 1;
+    }
+
+    function validMemoryVersion(data) {
+      return data.keys().hasAll(['versionNumber', 'title', 'text', 'category', 'date', 'createdAt'])
+        && data.keys().hasOnly(['versionNumber', 'title', 'text', 'category', 'date', 'createdAt'])
+        && data.versionNumber is int && data.versionNumber >= 1
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 16000
+        && data.category is string && data.category.size() > 0 && data.category.size() <= 80
+        && (data.date == null || (data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && data.createdAt is timestamp;
+    }
+
+    function validConversation(data) {
+      return data.keys().hasAll(['title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validMessage(data) {
+      return data.keys().hasAll(['role', 'text', 'createdAt', 'memoryIdsUsed', 'memorySources'])
+        && data.keys().hasOnly(['role', 'text', 'createdAt', 'memoryIdsUsed', 'memorySources'])
+        && data.role in ['user', 'model']
+        && data.text is string && data.text.size() > 0 && data.text.size() <= 8000
+        && data.createdAt is timestamp
+        && data.memoryIdsUsed is list && data.memoryIdsUsed.size() <= 6
+        && data.memorySources is list && data.memorySources.size() <= 6;
+    }
+
+    function validUserMessage(data) {
+      return validMessage(data)
+        && data.role == 'user'
+        && data.text.size() <= 4000
+        && data.memoryIdsUsed.size() == 0
+        && data.memorySources.size() == 0;
+    }
+
+    match /users/{uid} {
+      allow read: if owns(uid);
+      allow create, update, delete: if false;
+
+      match /memories/{memoryId} {
+        allow read: if owns(uid);
+        allow create: if owns(uid) && validMemory(request.resource.data);
+        allow update: if owns(uid)
+          && validMemory(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if owns(uid);
+
+        match /versions/{versionId} {
+          allow read: if owns(uid) && validMemoryVersion(resource.data);
+          allow create: if owns(uid) && validMemoryVersion(request.resource.data);
+          allow update: if false;
+          allow delete: if owns(uid);
+        }
+      }
+
+      match /conversations/{conversationId} {
+        allow read: if owns(uid);
+        allow create: if owns(uid) && validConversation(request.resource.data);
+        allow update: if owns(uid)
+          && validConversation(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if owns(uid);
+
+        match /messages/{messageId} {
+          allow read: if owns(uid) && validMessage(resource.data);
+          allow create: if owns(uid) && validUserMessage(request.resource.data);
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

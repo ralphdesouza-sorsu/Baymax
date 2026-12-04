@@ -6,4 +6,5 @@ from pydantic import BaseModel
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     service: str
-    database: Literal["connected"]
+    firestore: Literal["connected"]
+    llm_provider: Literal["ollama", "gemini"]

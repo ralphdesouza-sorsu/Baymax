@@ -1,6 +1,7 @@
 import { Archive, BookHeart, CheckCheck, CircleHelp, Heart, Home, Menu, Moon, Network, Settings, Sun, WandSparkles, X } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import type { Account } from '../types/api'
 
 const links = [
   { label: 'Home', to: '/', icon: Home }, { label: 'Conversations', to: '/conversations', icon: Heart },
@@ -9,7 +10,7 @@ const links = [
   { label: 'Archive', to: '/archive', icon: Archive }, { label: 'Legacy vault', to: '/legacy', icon: CircleHelp },
 ]
 
-export function AppLayout() {
+export function AppLayout({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('baymax-theme') === 'dark' ? 'dark' : 'light')
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isExploreOpen, setIsExploreOpen] = useState(false)
@@ -30,11 +31,12 @@ export function AppLayout() {
           <button className={theme === 'dark' ? 'selected' : ''} onClick={() => setTheme('dark')} aria-pressed={theme === 'dark'}><Moon size={15} /> <span>Dark</span></button>
         </div>
         <NavLink className="settings-link" to="/settings" aria-label="Settings"><Settings size={18} /></NavLink>
-        <span className="avatar" aria-label="Your profile">J</span>
+        <button className="sign-out" onClick={onSignOut}>Sign out</button>
+        <span className="avatar" aria-label={`Signed in as ${account.display_name}`}>{account.display_name.charAt(0).toUpperCase()}</span>
       </div>
     </header>
     {isMenuOpen && <nav className="mobile-drawer" aria-label="More navigation">{links.map(({ label, to, icon: Icon }) => <NavLink key={to} to={to} onClick={() => setIsMenuOpen(false)}><Icon size={17}/>{label}</NavLink>)}<NavLink to="/settings" onClick={() => setIsMenuOpen(false)}><Settings size={17}/>Settings</NavLink></nav>}
     <main className="main-content"><Outlet /></main>
-    <footer className="footer-note"><span className="demo-dot"/> A quiet space for you <span className="footer-divider">·</span> Local demo — your data stays in this browser</footer>
+    <footer className="footer-note"><span className="demo-dot"/> A quiet space for you <span className="footer-divider">·</span> Your memories are scoped to your account</footer>
   </div>
 }

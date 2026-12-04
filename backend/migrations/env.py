@@ -8,9 +8,9 @@ from app.database.base import Base
 import app.models  # noqa: F401
 
 config = context.config
-database_url = get_settings().database_url
+database_url = get_settings().legacy_database_url
 if not database_url:
-    raise RuntimeError("DATABASE_URL must be configured before running migrations.")
+    raise RuntimeError("LEGACY_DATABASE_URL must be configured before running PostgreSQL migrations.")
 config.set_main_option("sqlalchemy.url", database_url)
 
 if config.config_file_name is not None:
