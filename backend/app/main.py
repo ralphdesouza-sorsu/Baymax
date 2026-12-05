@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -20,6 +20,21 @@ app.add_middleware(
 @app.get("/health", tags=["health"])
 def public_health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/__debug", include_in_schema=False)
+def debug_request_paths(request: Request) -> dict[str, object]:
+    route_paths = {
+        route.path
+        for route in app.routes
+        if isinstance(getattr(route, "path", None), str)
+    }
+    route_paths.update(app.openapi()["paths"])
+    return {
+        "path": request.scope["path"],
+        "root_path": request.scope.get("root_path", ""),
+        "route_paths": sorted(route_paths),
+    }
 
 
 @app.exception_handler(StarletteHTTPException)

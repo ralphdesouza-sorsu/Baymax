@@ -73,9 +73,12 @@ The backend can also be deployed independently as a Vercel project. Vercel's Pyt
 
 1. In Vercel, select **Add New → Project** and import the BayMax repository.
 2. Set **Root Directory** to `backend`.
-3. Use the Python runtime/framework detection. The `api/index.py` entrypoint exports the existing FastAPI application through a small adapter that restores the incoming path before FastAPI routing. Runtime dependencies are declared in both `requirements.txt` and `pyproject.toml`; `vercel.json` captures the original path when rewriting requests to the function without overriding dashboard build settings.
+3. Use Vercel's FastAPI framework detection. The app is exposed as `app` from the supported `app/main.py` entrypoint, so no `vercel.json` rewrite or `api/` wrapper is needed; the original request path reaches FastAPI unchanged. Runtime dependencies are declared consistently in both `requirements.txt` and `pyproject.toml`.
 4. Add the environment variables below in **Project Settings → Environment Variables** for each environment you deploy. Do not put credentials in Git.
-5. Deploy. Visit `https://<your-project>.vercel.app/health`; it should return `{"status":"ok"}` without Firebase credentials.
+5. Deploy and verify:
+   - `https://<your-project>.vercel.app/health` returns `{"status":"ok"}` without Firebase credentials.
+   - `https://<your-project>.vercel.app/docs` opens the FastAPI docs.
+   - `https://<your-project>.vercel.app/__debug` reports only the request path, root path, and registered route paths. Remove this temporary diagnostic route after confirming routing.
 6. Add your deployed frontend origin to `BACKEND_CORS_ORIGINS` as a comma-separated origin list without trailing slashes, then redeploy. Point the frontend API base URL to `https://<your-project>.vercel.app/api/v1`.
 
 ### Vercel environment variables
