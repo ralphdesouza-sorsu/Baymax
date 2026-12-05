@@ -26,9 +26,8 @@ def test_temporary_debug_route_returns_only_request_and_registered_paths() -> No
     payload = response.json()
 
     assert response.status_code == 200
-    assert set(payload) == {"path", "root_path", "route_paths"}
+    assert set(payload) == {"path", "route_paths"}
     assert payload["path"] == "/__debug"
-    assert payload["root_path"] == ""
     assert isinstance(payload["route_paths"], list)
     assert "/health" in payload["route_paths"]
     assert "/api/v1/health" in payload["route_paths"]

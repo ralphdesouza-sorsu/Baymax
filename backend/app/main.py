@@ -32,7 +32,6 @@ def debug_request_paths(request: Request) -> dict[str, object]:
     route_paths.update(app.openapi()["paths"])
     return {
         "path": request.scope["path"],
-        "root_path": request.scope.get("root_path", ""),
         "route_paths": sorted(route_paths),
     }
 

@@ -78,7 +78,7 @@ The backend can also be deployed independently as a Vercel project. Vercel's Pyt
 5. Deploy and verify:
    - `https://<your-project>.vercel.app/health` returns `{"status":"ok"}` without Firebase credentials.
    - `https://<your-project>.vercel.app/docs` opens the FastAPI docs.
-   - `https://<your-project>.vercel.app/__debug` reports only the request path, root path, and registered route paths. Remove this temporary diagnostic route after confirming routing.
+   - `https://<your-project>.vercel.app/__debug` reports only the request path and registered route paths. Remove this temporary diagnostic route after confirming routing.
 6. Add your deployed frontend origin to `BACKEND_CORS_ORIGINS` as a comma-separated origin list without trailing slashes, then redeploy. Point the frontend API base URL to `https://<your-project>.vercel.app/api/v1`.
 
 ### Vercel environment variables
