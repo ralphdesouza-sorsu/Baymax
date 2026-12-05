@@ -5,7 +5,8 @@ Use `/api/v1`. All request/response models must be defined in Pydantic and mirro
 ## Auth
 - Firebase Authentication in the frontend handles email/password and Google sign-in.
 - Protected FastAPI routes require `Authorization: Bearer <Firebase ID token>`. Firebase Admin verifies the token; the backend derives the owner UID from its claims and never accepts a client-supplied UID.
-- `/health`, memory mutations, and chat endpoints all require a valid Firebase ID token.
+- `GET /health` is a public liveness endpoint that returns only `{"status":"ok"}` and does not contact Firebase.
+- `/api/v1/health`, memory mutations, and chat endpoints require a valid Firebase ID token.
 
 ## Diary
 - `GET /entries`

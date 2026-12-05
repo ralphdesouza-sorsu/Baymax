@@ -21,6 +21,7 @@ from app.services.ai_provider import AIProviderError
 from app.services.conversation import ConversationStoreError, respond_to_message
 from app.services.firebase_admin import FirebaseConfigurationError, get_firestore_client
 from app.services.memory_cache import MemoryStoreError
+from app.services.rate_limit import enforce_chat_rate_limit
 
 router = APIRouter()
 
@@ -164,6 +165,7 @@ def send_message(
     request: MessageCreate,
     user: AuthenticatedOwner = Depends(get_current_owner),
 ) -> ChatReplyResponse:
+    enforce_chat_rate_limit(user.uid)
     try:
         client = get_firestore_client()
         conversation_ref = (

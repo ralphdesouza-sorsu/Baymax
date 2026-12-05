@@ -1,10 +1,24 @@
 from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api.routes.health import get_health
 from app.core.config import Settings
+from app.main import app
 from app.services.health import firestore_is_available
+
+
+def test_public_health_route_needs_no_auth_or_firebase(monkeypatch: pytest.MonkeyPatch) -> None:
+    def firebase_must_not_be_called(*_args, **_kwargs):
+        pytest.fail("the public health route must not access Firebase")
+
+    monkeypatch.setattr("app.services.firebase_admin.get_firebase_app", firebase_must_not_be_called)
+
+    response = TestClient(app).get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
 def test_firestore_health_executes_a_minimal_query() -> None:

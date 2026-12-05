@@ -17,13 +17,18 @@ app.add_middleware(
 )
 
 
+@app.get("/health", tags=["health"])
+def public_health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(_, exc: StarletteHTTPException) -> JSONResponse:
     if isinstance(exc.detail, dict) and {"code", "message"}.issubset(exc.detail):
         content = exc.detail
     else:
         content = {"code": "HTTP_ERROR", "message": str(exc.detail)}
-    return JSONResponse(status_code=exc.status_code, content=content)
+    return JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
 
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)

@@ -6,6 +6,14 @@
 /backend/firebase-service-account*.json
 **/*firebase-adminsdk*.json
 **/serviceAccount*.json
+**/*service-account*.json
+**/*service_account*.json
+
+# Local secrets
+/secrets/
+**/secrets/
+*.pem
+*.key
 
 # JavaScript
 frontend/node_modules/

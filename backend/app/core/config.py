@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     )
     firebase_project_id: str | None = None
     firebase_service_account_path: str | None = None
+    firebase_service_account_json: str | None = None
     llm_provider: Literal["ollama", "openai_compatible", "gemini"] = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:3b"
@@ -41,7 +42,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [origin.strip() for origin in self.backend_cors_origins.split(",") if origin.strip()]
+        return [origin.strip().rstrip("/") for origin in self.backend_cors_origins.split(",") if origin.strip()]
 
 
 @lru_cache

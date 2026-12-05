@@ -1,0 +1,115 @@
+import json
+from unittest.mock import Mock
+
+import pytest
+from fastapi import HTTPException
+
+from app.api.dependencies import AuthenticatedOwner
+from app.api.routes.conversations import send_message
+from app.core.config import Settings
+from app.schemas.conversation import MessageCreate
+from app.services import firebase_admin as firebase_service
+from app.services.firebase_admin import _read_service_account_payload, get_firebase_app
+from app.services import rate_limit
+
+
+def test_service_account_json_environment_variable_is_supported(monkeypatch: pytest.MonkeyPatch) -> None:
+    service_account = {"project_id": "baymax-test", "client_email": "test@example.com"}
+    monkeypatch.setenv("FIREBASE_PROJECT_ID", "baymax-test")
+    monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT_JSON", json.dumps(service_account))
+    settings = Settings(_env_file=None)
+
+    assert _read_service_account_payload(settings) == service_account
+
+
+def test_firebase_initialization_uses_parsed_json_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    service_account = {"project_id": "baymax-test", "client_email": "test@example.com"}
+    settings = Settings(
+        _env_file=None,
+        firebase_project_id="baymax-test",
+        firebase_service_account_json=json.dumps(service_account),
+    )
+    firebase_app = Mock(project_id="baymax-test")
+    certificate = Mock(return_value=Mock(name="credential"))
+    initialize = Mock(return_value=firebase_app)
+    monkeypatch.setattr(firebase_service.firebase_admin, "get_app", Mock(side_effect=ValueError()))
+    monkeypatch.setattr(firebase_service.credentials, "Certificate", certificate)
+    monkeypatch.setattr(firebase_service.firebase_admin, "initialize_app", initialize)
+
+    result = get_firebase_app(settings)
+
+    assert result is firebase_app
+    certificate.assert_called_once_with(service_account)
+    initialize.assert_called_once_with(
+        certificate.return_value,
+        options={"projectId": "baymax-test"},
+    )
+
+
+def test_service_account_secret_file_takes_precedence_over_json(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    service_account = {"project_id": "baymax-test", "client_email": "file@example.com"}
+    secret_file = tmp_path / "firebase-service-account.json"
+    secret_file.write_text(json.dumps(service_account), encoding="utf-8")
+    monkeypatch.setenv("FIREBASE_PROJECT_ID", "baymax-test")
+    monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT_PATH", str(secret_file))
+    monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT_JSON", '{"project_id":"wrong-project"}')
+    settings = Settings(_env_file=None)
+
+    assert _read_service_account_payload(settings) == service_account
+
+
+def test_cors_origins_accept_comma_separated_values_without_trailing_slashes() -> None:
+    settings = Settings(
+        _env_file=None,
+        backend_cors_origins=" https://frontend.example.com/,https://preview.example.com ",
+    )
+
+    assert settings.cors_origins == [
+        "https://frontend.example.com",
+        "https://preview.example.com",
+    ]
+
+
+def test_chat_rate_limit_is_per_user_and_resets_after_one_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100.0]
+    monkeypatch.setattr(rate_limit, "monotonic", lambda: now[0])
+    monkeypatch.setattr(rate_limit, "_rate_windows", {})
+    monkeypatch.setattr(rate_limit, "_last_cleanup", 0.0)
+
+    for _ in range(rate_limit.CHAT_REQUESTS_PER_MINUTE):
+        rate_limit.enforce_chat_rate_limit("owner-1")
+    rate_limit.enforce_chat_rate_limit("owner-2")
+
+    with pytest.raises(HTTPException) as limited:
+        rate_limit.enforce_chat_rate_limit("owner-1")
+    assert limited.value.status_code == 429
+    assert limited.value.headers["Retry-After"] == "60"
+
+    now[0] += rate_limit.CHAT_RATE_WINDOW_SECONDS
+    rate_limit.enforce_chat_rate_limit("owner-1")
+
+
+def test_chat_route_limits_authenticated_user_before_firestore(monkeypatch: pytest.MonkeyPatch) -> None:
+    limiter = Mock(
+        side_effect=HTTPException(
+            status_code=429,
+            detail={"code": "CHAT_RATE_LIMITED", "message": "Please wait."},
+        )
+    )
+    firestore_client = Mock()
+    monkeypatch.setattr("app.api.routes.conversations.enforce_chat_rate_limit", limiter)
+    monkeypatch.setattr("app.api.routes.conversations.get_firestore_client", firestore_client)
+
+    with pytest.raises(HTTPException) as limited:
+        send_message(
+            "conversation-1",
+            MessageCreate(content="test message"),
+            AuthenticatedOwner(uid="owner-1", email="", display_name=""),
+        )
+
+    assert limited.value.status_code == 429
+    limiter.assert_called_once_with("owner-1")
+    firestore_client.assert_not_called()
