@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app.api.dependencies import AuthenticatedOwner
 from app.api.routes.conversations import send_message
@@ -71,8 +72,22 @@ def test_vercel_entrypoint_exports_fastapi_app_without_bytecode_writes() -> None
     from api.index import app as vercel_app
     from app.main import app as main_app
 
-    assert vercel_app is main_app
+    assert vercel_app.application is main_app
     assert sys.dont_write_bytecode is True
+    client = TestClient(vercel_app)
+    public_health = client.get(
+        "/api/index",
+        params={"__baymax_original_path": "/health"},
+    )
+    versioned_health = client.get(
+        "/api/index",
+        params={"__baymax_original_path": "/api/v1/health"},
+    )
+
+    assert public_health.status_code == 200
+    assert public_health.json() == {"status": "ok"}
+    assert versioned_health.status_code == 401
+    assert versioned_health.json()["code"] == "AUTH_REQUIRED"
 
 
 def test_vercel_config_routes_every_path_to_the_fastapi_entrypoint() -> None:
@@ -80,7 +95,12 @@ def test_vercel_config_routes_every_path_to_the_fastapi_entrypoint() -> None:
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
     assert "builds" not in config
-    assert config["rewrites"] == [{"source": "/(.*)", "destination": "/api/index"}]
+    assert config["rewrites"] == [
+        {
+            "source": "/:path*",
+            "destination": "/api/index?__baymax_original_path=/:path*",
+        }
+    ]
 
 
 def test_runtime_dependencies_match_between_requirements_and_pyproject() -> None:
