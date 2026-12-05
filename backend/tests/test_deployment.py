@@ -159,6 +159,26 @@ def test_cors_origins_accept_comma_separated_values_without_trailing_slashes() -
     ]
 
 
+def test_default_cors_origins_include_production_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BACKEND_CORS_ORIGINS", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert settings.cors_origins == [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "https://baymax-licp.vercel.app",
+    ]
+
+
+def test_cors_origins_environment_variable_overrides_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", " https://custom-frontend.example.com/ ")
+    settings = Settings(_env_file=None)
+
+    assert settings.cors_origins == ["https://custom-frontend.example.com"]
+
+
 def test_chat_rate_limit_is_per_user_and_resets_after_one_minute(monkeypatch: pytest.MonkeyPatch) -> None:
     now = [100.0]
     monkeypatch.setattr(rate_limit, "monotonic", lambda: now[0])

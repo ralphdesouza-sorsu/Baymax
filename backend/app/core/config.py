@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     legacy_database_url: str | None = None
     backend_cors_origins: str = Field(
-        default="http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
+        default="http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080,https://baymax-licp.vercel.app"
     )
     firebase_project_id: str | None = None
     firebase_service_account_path: str | None = None
