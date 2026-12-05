@@ -1,6 +1,6 @@
 # Deploy the BayMax backend to Render
 
-The backend targets **Python 3.11**. The repository `.python-version` file selects the latest available Python 3.11 patch release on Render.
+The backend targets **Python 3.12**. The `.python-version` files pin Render and Vercel to the 3.12 runtime family.
 
 ## Create the web service
 
@@ -66,3 +66,37 @@ Configure the selected LLM provider:
 5. Keep `/api/v1/health` distinct from `/health`: it remains authenticated and checks Firebase connectivity.
 
 The basic chat rate limit is **10 requests per authenticated user per minute per backend process**. It is process-local, so it resets on restart and is not shared across multiple service instances or workers.
+
+## Deploy as a Vercel project
+
+The backend can also be deployed independently as a Vercel project. Vercel's Python runtime supports Python 3.12 and newer; `backend/.python-version` selects 3.12 for this project.
+
+1. In Vercel, select **Add New → Project** and import the BayMax repository.
+2. Set **Root Directory** to `backend`.
+3. Use the Python runtime/framework detection. The `api/index.py` entrypoint exports the existing FastAPI application, and `vercel.json` routes every path to it.
+4. Add the environment variables below in **Project Settings → Environment Variables** for each environment you deploy. Do not put credentials in Git.
+5. Deploy. Visit `https://<your-project>.vercel.app/health`; it should return `{"status":"ok"}` without Firebase credentials.
+6. Add your deployed frontend origin to `BACKEND_CORS_ORIGINS` as a comma-separated origin list without trailing slashes, then redeploy. Point the frontend API base URL to `https://<your-project>.vercel.app/api/v1`.
+
+### Vercel environment variables
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `FIREBASE_PROJECT_ID` | Your Firebase project ID |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Raw service-account JSON or base64-encoded JSON |
+| `BACKEND_CORS_ORIGINS` | Comma-separated frontend origins, without trailing slashes |
+| `PYTHONDONTWRITEBYTECODE` | `1`, to prevent Python bytecode writes at runtime |
+| `LLM_PROVIDER` | `openai_compatible`, `gemini`, or `ollama` |
+
+Set `FIREBASE_SERVICE_ACCOUNT_PATH` only for local development; it is not needed on Vercel. When both credential settings exist, the path takes precedence. The Firebase private key is normalized in memory; neither credential source is logged.
+
+Configure the selected LLM provider as follows:
+
+| Provider | Variables |
+| --- | --- |
+| `openai_compatible` | `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` |
+| `gemini` | `GEMINI_API_KEY`; `GEMINI_CHAT_MODEL` is optional |
+| `ollama` | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and optionally `OLLAMA_NUM_CTX` |
+
+`LLM_MEMORY_MAX_CHARACTERS` is optional and defaults to `6000`. Vercel provides its own function runtime; do not configure `PORT` or add `--reload`.

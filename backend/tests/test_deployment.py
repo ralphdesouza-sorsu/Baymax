@@ -1,4 +1,7 @@
+import base64
 import json
+import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -13,13 +16,25 @@ from app.services.firebase_admin import _read_service_account_payload, get_fireb
 from app.services import rate_limit
 
 
-def test_service_account_json_environment_variable_is_supported(monkeypatch: pytest.MonkeyPatch) -> None:
-    service_account = {"project_id": "baymax-test", "client_email": "test@example.com"}
+@pytest.mark.parametrize("encoding", ["raw", "base64"])
+def test_service_account_json_environment_variable_is_supported(
+    monkeypatch: pytest.MonkeyPatch,
+    encoding: str,
+) -> None:
+    service_account = {
+        "project_id": "baymax-test",
+        "client_email": "test@example.com",
+        "private_key": "first-line\\nsecond-line",
+    }
+    encoded_payload = json.dumps(service_account)
+    if encoding == "base64":
+        encoded_payload = base64.b64encode(encoded_payload.encode("utf-8")).decode("ascii")
     monkeypatch.setenv("FIREBASE_PROJECT_ID", "baymax-test")
-    monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT_JSON", json.dumps(service_account))
+    monkeypatch.setenv("FIREBASE_SERVICE_ACCOUNT_JSON", encoded_payload)
     settings = Settings(_env_file=None)
 
-    assert _read_service_account_payload(settings) == service_account
+    expected = {**service_account, "private_key": "first-line\nsecond-line"}
+    assert _read_service_account_payload(settings) == expected
 
 
 def test_firebase_initialization_uses_parsed_json_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,18 +47,38 @@ def test_firebase_initialization_uses_parsed_json_credentials(monkeypatch: pytes
     firebase_app = Mock(project_id="baymax-test")
     certificate = Mock(return_value=Mock(name="credential"))
     initialize = Mock(return_value=firebase_app)
-    monkeypatch.setattr(firebase_service.firebase_admin, "get_app", Mock(side_effect=ValueError()))
+    get_app = Mock(side_effect=[ValueError(), firebase_app])
+    monkeypatch.setattr(firebase_service.firebase_admin, "get_app", get_app)
     monkeypatch.setattr(firebase_service.credentials, "Certificate", certificate)
     monkeypatch.setattr(firebase_service.firebase_admin, "initialize_app", initialize)
 
     result = get_firebase_app(settings)
+    second_result = get_firebase_app(settings)
 
     assert result is firebase_app
+    assert second_result is firebase_app
     certificate.assert_called_once_with(service_account)
     initialize.assert_called_once_with(
         certificate.return_value,
         options={"projectId": "baymax-test"},
     )
+    assert get_app.call_count == 2
+
+
+def test_vercel_entrypoint_exports_fastapi_app_without_bytecode_writes() -> None:
+    from api.index import app as vercel_app
+    from app.main import app as main_app
+
+    assert vercel_app is main_app
+    assert sys.dont_write_bytecode is True
+
+
+def test_vercel_config_routes_every_path_to_the_fastapi_entrypoint() -> None:
+    config_path = Path(__file__).resolve().parents[1] / "vercel.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+
+    assert config["builds"] == [{"src": "api/index.py", "use": "@vercel/python"}]
+    assert config["routes"] == [{"src": "/(.*)", "dest": "api/index.py"}]
 
 
 def test_service_account_secret_file_takes_precedence_over_json(
