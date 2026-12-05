@@ -150,11 +150,11 @@ def test_service_account_secret_file_takes_precedence_over_json(
 def test_cors_origins_accept_comma_separated_values_without_trailing_slashes() -> None:
     settings = Settings(
         _env_file=None,
-        backend_cors_origins=" https://frontend.example.com/,https://preview.example.com ",
+        backend_cors_origins=" https://baymax-licp.vercel.app/ , https://preview.example.com ",
     )
 
     assert settings.cors_origins == [
-        "https://frontend.example.com",
+        "https://baymax-licp.vercel.app",
         "https://preview.example.com",
     ]
 

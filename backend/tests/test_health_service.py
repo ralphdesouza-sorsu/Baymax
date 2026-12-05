@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.api.routes.health import get_health
 from app.core.config import Settings
-from app.main import app
+from app.main import CORSFastAPI, app
 from app.services.health import firestore_is_available
 
 
@@ -19,6 +19,33 @@ def test_public_health_route_needs_no_auth_or_firebase(monkeypatch: pytest.Monke
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_cors_allows_authorization_preflight_and_error_responses() -> None:
+    allowed_origin = "https://baymax-licp.vercel.app"
+    cors_app = CORSFastAPI(cors_origins=[allowed_origin], title="CORS test")
+
+    def fail() -> None:
+        raise RuntimeError("test-only failure")
+
+    cors_app.add_api_route("/failure", fail)
+    client = TestClient(cors_app, raise_server_exceptions=False)
+    preflight = client.options(
+        "/failure",
+        headers={
+            "Origin": allowed_origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    error = client.get("/failure", headers={"Origin": allowed_origin})
+
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == allowed_origin
+    assert "OPTIONS" in preflight.headers["access-control-allow-methods"]
+    assert "authorization" in preflight.headers["access-control-allow-headers"].lower()
+    assert error.status_code == 500
+    assert error.headers["access-control-allow-origin"] == allowed_origin
 
 
 def test_temporary_debug_route_returns_only_request_and_registered_paths() -> None:

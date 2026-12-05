@@ -1,19 +1,36 @@
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp
 
 from app.api.router import api_router
 from app.core.config import get_settings
 
+
+class CORSFastAPI(FastAPI):
+    def __init__(self, *, cors_origins: list[str], **kwargs: Any) -> None:
+        self._cors_origins = cors_origins
+        super().__init__(**kwargs)
+
+    def build_middleware_stack(self) -> ASGIApp:
+        application = super().build_middleware_stack()
+        return CORSMiddleware(
+            app=application,
+            allow_origins=self._cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Content-Type", "Authorization"],
+        )
+
+
 settings = get_settings()
-app = FastAPI(title=settings.app_name, version="0.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+app = CORSFastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    cors_origins=settings.cors_origins,
 )
 
 

@@ -79,7 +79,7 @@ The backend can also be deployed independently as a Vercel project. Vercel's Pyt
    - `https://<your-project>.vercel.app/health` returns `{"status":"ok"}` without Firebase credentials.
    - `https://<your-project>.vercel.app/docs` opens the FastAPI docs.
    - `https://<your-project>.vercel.app/__debug` reports only the request path and registered route paths. Remove this temporary diagnostic route after confirming routing.
-6. Add your deployed frontend origin to `BACKEND_CORS_ORIGINS` as a comma-separated origin list without trailing slashes, then redeploy. Point the frontend API base URL to `https://<your-project>.vercel.app/api/v1`.
+6. Set the backend's `BACKEND_CORS_ORIGINS` to `https://baymax-licp.vercel.app` (the frontend origin, without a trailing slash). Include other frontend origins as a comma-separated list if needed, then redeploy. Point the frontend API base URL to `https://<your-project>.vercel.app/api/v1`.
 
 ### Vercel environment variables
 
@@ -88,7 +88,7 @@ The backend can also be deployed independently as a Vercel project. Vercel's Pyt
 | `APP_ENV` | `production` |
 | `FIREBASE_PROJECT_ID` | Your Firebase project ID |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Raw service-account JSON or base64-encoded JSON |
-| `BACKEND_CORS_ORIGINS` | Comma-separated frontend origins, without trailing slashes |
+| `BACKEND_CORS_ORIGINS` | Comma-separated frontend origins, without trailing slashes; for the current frontend use `https://baymax-licp.vercel.app` |
 | `PYTHONDONTWRITEBYTECODE` | `1`, to prevent Python bytecode writes at runtime |
 | `LLM_PROVIDER` | `openai_compatible`, `gemini`, or `ollama` |
 
