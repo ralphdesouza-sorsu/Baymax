@@ -22,6 +22,7 @@ class AIProviderError(Exception):
 Result = TypeVar("Result")
 LOGGER = logging.getLogger(__name__)
 OLLAMA_REQUEST_TIMEOUT_SECONDS = 120.0
+OPENAI_COMPATIBLE_REQUEST_TIMEOUT_SECONDS = 60.0
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -207,6 +208,107 @@ def _generate_gemini(
     return answer
 
 
+def _log_openai_compatible_error(error: Exception, status: int | None = None) -> None:
+    LOGGER.warning(
+        "OpenAI-compatible request failed: type=%s status=%s",
+        type(error).__name__,
+        status,
+    )
+
+
+def _generate_openai_compatible(
+    settings: Settings,
+    *,
+    system_prompt: str,
+    history: Sequence[ChatMessage],
+    user_message: str,
+) -> str:
+    if not settings.llm_base_url or not settings.llm_api_key or not settings.llm_model:
+        raise AIProviderError(
+            "AI_NOT_CONFIGURED",
+            "The AI service isn't configured correctly.",
+            503,
+        )
+
+    messages = [{"role": "system", "content": system_prompt}]
+    messages.extend(
+        {"role": "assistant" if message.role == "model" else message.role, "content": message.content}
+        for message in history
+    )
+    messages.append({"role": "user", "content": user_message})
+    try:
+        response = httpx.post(
+            f"{settings.llm_base_url.rstrip('/')}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+            json={
+                "model": settings.llm_model,
+                "messages": messages,
+                "temperature": 0.7,
+                "max_tokens": 1024,
+            },
+            timeout=OPENAI_COMPATIBLE_REQUEST_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as error:
+        status = error.response.status_code
+        _log_openai_compatible_error(error, status)
+        if status == 429:
+            raise AIProviderError(
+                "AI_RATE_LIMITED",
+                "The AI is busy right now. Please try again in a minute.",
+                429,
+            ) from None
+        if status in {401, 403}:
+            raise AIProviderError(
+                "AI_NOT_CONFIGURED",
+                "The AI service isn't configured correctly.",
+                status,
+            ) from None
+        raise AIProviderError(
+            "AI_PROVIDER_ERROR",
+            "The AI service could not complete this request. Please try again.",
+            502,
+        ) from None
+    except httpx.TimeoutException as error:
+        _log_openai_compatible_error(error)
+        raise AIProviderError(
+            "AI_PROVIDER_TIMEOUT",
+            "The AI service is taking longer than expected. Please try again.",
+            504,
+        ) from None
+    except httpx.RequestError as error:
+        _log_openai_compatible_error(error)
+        raise AIProviderError(
+            "AI_PROVIDER_UNAVAILABLE",
+            "The AI service could not be reached. Please try again.",
+            503,
+        ) from None
+
+    try:
+        data = response.json()
+    except ValueError as error:
+        _log_openai_compatible_error(error, response.status_code)
+        raise AIProviderError(
+            "AI_INVALID_RESPONSE",
+            "The AI service returned an invalid response. Please try again.",
+            502,
+        ) from None
+
+    choices = data.get("choices") if isinstance(data, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    message = choice.get("message") if isinstance(choice, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if content is None or (isinstance(content, str) and not content.strip()):
+        raise AIProviderError("AI_EMPTY_RESPONSE", "BayMax could not form a reply. Please try again.", 502)
+    if not isinstance(content, str):
+        raise AIProviderError(
+            "AI_INVALID_RESPONSE",
+            "The AI service returned an invalid response. Please try again.",
+            502,
+        )
+    return content.strip()
+
+
 def generate(
     settings: Settings,
     *,
@@ -216,6 +318,13 @@ def generate(
 ) -> str:
     if settings.llm_provider == "ollama":
         return _generate_ollama(
+            settings,
+            system_prompt=system_prompt,
+            history=history,
+            user_message=user_message,
+        )
+    if settings.llm_provider == "openai_compatible":
+        return _generate_openai_compatible(
             settings,
             system_prompt=system_prompt,
             history=history,

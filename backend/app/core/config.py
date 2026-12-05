@@ -21,10 +21,14 @@ class Settings(BaseSettings):
     )
     firebase_project_id: str | None = None
     firebase_service_account_path: str | None = None
-    llm_provider: Literal["ollama", "gemini"] = "ollama"
+    llm_provider: Literal["ollama", "openai_compatible", "gemini"] = "ollama"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:3b"
     ollama_num_ctx: int = Field(default=8192, gt=0)
+    llm_base_url: str | None = None
+    llm_api_key: str | None = None
+    llm_model: str | None = None
+    llm_memory_max_characters: int = Field(default=6000, gt=0)
     gemini_api_key: str | None = None
     gemini_chat_model: str = "gemini-3.8-flash"
 

@@ -42,6 +42,30 @@ OLLAMA_NUM_CTX=8192
 
 Start Ollama and restart the backend after changing settings. `OLLAMA_NUM_CTX` controls the model context window; memory excerpts are capped to fit the available context, newest first. The backend gives local generation up to 120 seconds.
 
+## OpenAI-compatible chat providers
+
+The backend can use any provider exposing an OpenAI-compatible `POST /chat/completions` endpoint. Set these values in the project `.env`; keep the API key on the backend and never use a `VITE_` prefix for it:
+
+```dotenv
+LLM_PROVIDER=openai_compatible
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=your-groq-api-key
+LLM_MODEL=llama-3.3-70b-versatile
+LLM_MEMORY_MAX_CHARACTERS=6000
+```
+
+For OpenRouter, use its API base URL and a model available to your account, for example:
+
+```dotenv
+LLM_PROVIDER=openai_compatible
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_API_KEY=your-openrouter-api-key
+LLM_MODEL=openai/gpt-4o-mini
+LLM_MEMORY_MAX_CHARACTERS=6000
+```
+
+Restart the backend after changing settings. The memory character budget applies newest memories first and can be lowered for smaller context windows. The provider request has a 60-second timeout.
+
 To switch back to Gemini, set `LLM_PROVIDER=gemini`, configure `GEMINI_API_KEY` and optionally `GEMINI_CHAT_MODEL`, then restart the backend. Do not put backend provider secrets in frontend variables.
 
 ## Scope warning

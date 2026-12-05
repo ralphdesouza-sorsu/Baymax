@@ -75,6 +75,40 @@ def _memory_context_characters(memories: list[PromptMemory]) -> int:
     return len(_memory_context(memories)) if memories else 0
 
 
+def _fit_memories_to_prompt_budget(
+    memories: list[PromptMemory],
+    max_characters: int,
+) -> list[PromptMemory]:
+    fitted: list[PromptMemory] = []
+    for memory in memories:
+        candidate = fitted + [memory]
+        if _memory_context_characters(candidate) <= max_characters:
+            fitted.append(memory)
+            continue
+
+        low = 0
+        high = len(memory.text)
+        best: PromptMemory | None = None
+        while low <= high:
+            middle = (low + high) // 2
+            excerpt = PromptMemory(
+                id=memory.id,
+                title=memory.title,
+                text=memory.text[:middle],
+                category=memory.category,
+                date=memory.date,
+            )
+            if _memory_context_characters(fitted + [excerpt]) <= max_characters:
+                best = excerpt
+                low = middle + 1
+            else:
+                high = middle - 1
+        if best is not None and best.text:
+            fitted.append(best)
+        break
+    return fitted
+
+
 def _fit_ollama_memories(
     settings: Settings,
     memories: list[PromptMemory],
@@ -96,18 +130,29 @@ def _fit_ollama_memories(
     return fit_memories_to_character_budget(memories, memory_characters)
 
 
-def _generated_reply(raw: str, memories: list[PromptMemory]) -> tuple[str, list[CitationResponse]]:
+def _generated_reply(
+    raw: str,
+    memories: list[PromptMemory],
+    *,
+    allow_plain_text: bool = False,
+) -> tuple[str, list[CitationResponse]]:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
+        if allow_plain_text and raw.strip():
+            return raw.strip(), []
         raise AIProviderError("AI_INVALID_RESPONSE", "BayMax could not form a reply. Please try again.", 502) from None
     if not isinstance(data, dict) or not isinstance(data.get("reply"), str) or not isinstance(
         data.get("memory_ids_used"), list
     ):
+        if allow_plain_text and raw.strip():
+            return raw.strip(), []
         raise AIProviderError("AI_INVALID_RESPONSE", "BayMax could not form a reply. Please try again.", 502)
 
     answer = data["reply"].strip()
     if not answer or not all(isinstance(memory_id, str) for memory_id in data["memory_ids_used"]):
+        if allow_plain_text and raw.strip():
+            return raw.strip(), []
         raise AIProviderError("AI_INVALID_RESPONSE", "BayMax could not form a reply. Please try again.", 502)
 
     available_memories = {memory.id: memory for memory in memories}
@@ -200,7 +245,7 @@ def respond_to_message(
         sources: list[CitationResponse] = []
     else:
         loaded_memories = get_memories_for_prompt(client, owner_uid)
-        memories = loaded_memories
+        memories = _fit_memories_to_prompt_budget(loaded_memories, settings.llm_memory_max_characters)
         if settings.llm_provider == "ollama":
             memories = _fit_ollama_memories(settings, memories, history, user_message)
             if settings.app_env == "development":
@@ -223,7 +268,11 @@ def respond_to_message(
             history=history,
             user_message=user_message,
         )
-        answer, sources = _generated_reply(generated, memories)
+        answer, sources = _generated_reply(
+            generated,
+            memories,
+            allow_plain_text=settings.llm_provider == "openai_compatible",
+        )
 
     reply_created_at = datetime.now(timezone.utc)
     reply_message_ref = messages_ref.document()

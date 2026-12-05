@@ -7,7 +7,7 @@ export interface HealthResponse {
   status: 'ok'
   service: string
   firestore: 'connected'
-  llm_provider: 'ollama' | 'gemini'
+  llm_provider: 'ollama' | 'openai_compatible' | 'gemini'
 }
 
 export interface Account {

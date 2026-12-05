@@ -7,4 +7,4 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     service: str
     firestore: Literal["connected"]
-    llm_provider: Literal["ollama", "gemini"]
+    llm_provider: Literal["ollama", "openai_compatible", "gemini"]

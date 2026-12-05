@@ -15,7 +15,7 @@ def test_firestore_health_executes_a_minimal_query() -> None:
     client.collection.return_value.limit.return_value.get.assert_called_once_with()
 
 
-@pytest.mark.parametrize("provider", ["ollama", "gemini"])
+@pytest.mark.parametrize("provider", ["ollama", "openai_compatible", "gemini"])
 def test_health_response_exposes_configured_provider(monkeypatch: pytest.MonkeyPatch, provider: str) -> None:
     monkeypatch.setattr("app.api.routes.health.get_firestore_client", Mock())
     monkeypatch.setattr("app.api.routes.health.firestore_is_available", lambda _client: True)

@@ -92,14 +92,10 @@ export function BayMaxPage({ page }: { page: Page }) {
     ? 'The configured chat provider could not be verified. Check your connection before sharing sensitive details.'
     : llmProvider === 'ollama'
       ? 'Your memories and messages are processed by a local AI on this device and are not sent to external AI services.'
-      : llmProvider === 'gemini'
-        ? "Relevant saved memories and recent messages are sent to Google Gemini by the BayMax backend to answer. Avoid highly sensitive details and review Google's Gemini API data terms."
-        : 'Your memories and recent messages are processed by BayMax’s configured chat provider when you chat.'
+      : 'Relevant memories and messages are sent to the configured AI service to answer. Avoid highly sensitive details.'
   const legacyChatNotice = llmProvider === 'ollama'
     ? 'Relevant details are processed by a local AI on this device.'
-    : llmProvider === 'gemini'
-      ? 'Relevant details may be sent to Google Gemini when you chat.'
-      : 'Relevant details are processed by BayMax’s configured chat provider when you chat.'
+    : 'Relevant memories and messages are sent to the configured AI service to answer. Avoid highly sensitive details.'
 
   useEffect(() => {
     if (!['conversations', 'memories', 'settings'].includes(page)) return

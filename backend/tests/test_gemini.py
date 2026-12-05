@@ -21,7 +21,9 @@ from app.schemas.memory import MemoryCreate
 from app.services.ai_provider import AIProviderError, generate
 from app.services.conversation import (
     SELF_HARM_REPLY,
+    _fit_memories_to_prompt_budget,
     _generated_reply,
+    _memory_context,
     _fit_ollama_memories,
     contains_self_harm_content,
     respond_to_message,
@@ -245,13 +247,201 @@ def test_gemini_missing_key_fails_without_request() -> None:
 
 
 def test_settings_default_to_local_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("LLM_PROVIDER", "OLLAMA_BASE_URL", "OLLAMA_MODEL", "OLLAMA_NUM_CTX"):
+    for name in (
+        "LLM_PROVIDER",
+        "OLLAMA_BASE_URL",
+        "OLLAMA_MODEL",
+        "OLLAMA_NUM_CTX",
+        "LLM_BASE_URL",
+        "LLM_API_KEY",
+        "LLM_MODEL",
+        "LLM_MEMORY_MAX_CHARACTERS",
+    ):
         monkeypatch.delenv(name, raising=False)
     settings = Settings(_env_file=None)
 
     assert settings.llm_provider == "ollama"
     assert settings.ollama_base_url == "http://localhost:11434"
     assert settings.ollama_num_ctx == 8192
+    assert settings.llm_memory_max_characters == 6000
+
+
+def test_openai_compatible_generate_uses_chat_completions(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    response = Mock()
+    response.json.return_value = {
+        "choices": [{"message": {"content": "Hello!", "reasoning": "Do not expose this reasoning."}}]
+    }
+    post = Mock(return_value=response)
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", post)
+    settings = Settings(
+        llm_provider="openai_compatible",
+        llm_base_url="https://api.groq.com/openai/v1/",
+        llm_api_key="test-secret",
+        llm_model="test-model",
+    )
+    system_prompt = "Be warm with [private memory]."
+
+    with caplog.at_level(logging.WARNING, logger="app.services.ai_provider"):
+        answer = generate(
+            settings,
+            system_prompt=system_prompt,
+            history=[ChatMessage(role="user", content="Hello"), ChatMessage(role="model", content="Hi.")],
+            user_message="How are you?",
+        )
+
+    call = post.call_args
+    assert call.args[0] == "https://api.groq.com/openai/v1/chat/completions"
+    assert call.kwargs["headers"] == {"Authorization": "Bearer test-secret"}
+    assert call.kwargs["timeout"] == 60.0
+    payload = call.kwargs["json"]
+    assert payload["model"] == "test-model"
+    assert payload["temperature"] == 0.7
+    assert payload["max_tokens"] == 1024
+    assert "response_format" not in payload
+    assert [message["role"] for message in payload["messages"]] == ["system", "user", "assistant", "user"]
+    assert payload["messages"][0]["content"] == system_prompt
+    assert answer == "Hello!"
+    assert "reasoning" not in answer
+    assert "test-secret" not in caplog.text
+    assert "private memory" not in caplog.text
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_openai_compatible_empty_content_is_rejected_without_exposing_reasoning(
+    monkeypatch: pytest.MonkeyPatch,
+    content: str | None,
+) -> None:
+    response = Mock()
+    response.json.return_value = {"choices": [{"message": {"content": content, "reasoning": "private reasoning"}}]}
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", Mock(return_value=response))
+
+    with pytest.raises(AIProviderError) as error:
+        generate(
+            Settings(
+                llm_provider="openai_compatible",
+                llm_base_url="https://provider.example/v1",
+                llm_api_key="test-secret",
+                llm_model="test-model",
+            ),
+            system_prompt="Be warm.",
+            history=[],
+            user_message="Hello.",
+        )
+
+    assert error.value.code == "AI_EMPTY_RESPONSE"
+
+
+def test_openai_compatible_plain_reply_is_accepted_without_unverified_sources() -> None:
+    memories = [PromptMemory("memory-1", "Sunday", "Walked by the sea.", "Personal", None)]
+
+    answer, sources = _generated_reply(
+        "That sounds like a lovely day.",
+        memories,
+        allow_plain_text=True,
+    )
+
+    assert answer == "That sounds like a lovely day."
+    assert sources == []
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_message", "expected_status"),
+    [
+        (429, "The AI is busy right now. Please try again in a minute.", 429),
+        (401, "The AI service isn't configured correctly.", 401),
+        (403, "The AI service isn't configured correctly.", 403),
+        (400, "The AI service could not complete this request. Please try again.", 502),
+    ],
+)
+def test_openai_compatible_http_errors_are_friendly_and_private(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    expected_message: str,
+    expected_status: int,
+) -> None:
+    request = httpx.Request("POST", "https://provider.example/chat/completions")
+    response = httpx.Response(status, request=request, text="private memory and test-secret")
+    failure = httpx.HTTPStatusError("private message and test-secret", request=request, response=response)
+    monkeypatch.setattr("app.services.ai_provider.httpx.post", Mock(side_effect=failure))
+    settings = Settings(
+        llm_provider="openai_compatible",
+        llm_base_url="https://provider.example/v1",
+        llm_api_key="test-secret",
+        llm_model="test-model",
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.services.ai_provider"):
+        with pytest.raises(AIProviderError) as error:
+            generate(settings, system_prompt="private memory", history=[], user_message="private message")
+
+    assert error.value.message == expected_message
+    assert error.value.status_code == expected_status
+    assert "HTTPStatusError" in caplog.text
+    assert f"status={status}" in caplog.text
+    assert "private" not in caplog.text
+    assert "test-secret" not in caplog.text
+
+
+def test_openai_compatible_timeout_is_friendly_and_private(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        "app.services.ai_provider.httpx.post",
+        Mock(side_effect=httpx.ReadTimeout("private memory and test-secret")),
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.services.ai_provider"):
+        with pytest.raises(AIProviderError) as error:
+            generate(
+                Settings(
+                    llm_provider="openai_compatible",
+                    llm_base_url="https://provider.example/v1",
+                    llm_api_key="test-secret",
+                    llm_model="test-model",
+                ),
+                system_prompt="private memory",
+                history=[],
+                user_message="private message",
+            )
+
+    assert error.value.code == "AI_PROVIDER_TIMEOUT"
+    assert error.value.status_code == 504
+    assert error.value.message == "The AI service is taking longer than expected. Please try again."
+    assert "ReadTimeout" in caplog.text
+    assert "status=None" in caplog.text
+    assert "private" not in caplog.text
+    assert "test-secret" not in caplog.text
+
+
+def test_openai_compatible_requires_all_settings_before_request() -> None:
+    with pytest.raises(AIProviderError) as error:
+        generate(
+            Settings(_env_file=None, llm_provider="openai_compatible"),
+            system_prompt="Be warm.",
+            history=[],
+            user_message="Hello.",
+        )
+
+    assert error.value.message == "The AI service isn't configured correctly."
+    assert error.value.status_code == 503
+
+
+def test_configured_memory_budget_caps_serialized_context_and_keeps_newest_first() -> None:
+    memories = [
+        PromptMemory("newest", "A", 'new "memory"\n' * 40, "Personal", None),
+        PromptMemory("older", "B", "old memory " * 40, "Personal", None),
+    ]
+
+    fitted = _fit_memories_to_prompt_budget(memories, 180)
+
+    assert fitted
+    assert fitted[0].id == "newest"
+    assert len(_memory_context(fitted)) <= 180
 
 
 def test_ollama_generate_uses_native_chat_api(
@@ -419,7 +609,7 @@ def test_regular_chat_uses_recent_context_and_persists_exact_source(
     with caplog.at_level(logging.INFO, logger="app.services.conversation"):
         user_message, reply = respond_to_message(
             client,
-            Settings(gemini_api_key="test-key"),
+            Settings(_env_file=None, gemini_api_key="test-key"),
             "owner-1",
             "conversation-1",
             "What did I do with Mum?",
