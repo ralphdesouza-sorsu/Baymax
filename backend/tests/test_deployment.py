@@ -1,6 +1,8 @@
 import base64
 import json
+import re
 import sys
+import tomllib
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -77,8 +79,51 @@ def test_vercel_config_routes_every_path_to_the_fastapi_entrypoint() -> None:
     config_path = Path(__file__).resolve().parents[1] / "vercel.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
-    assert config["builds"] == [{"src": "api/index.py", "use": "@vercel/python"}]
-    assert config["routes"] == [{"src": "/(.*)", "dest": "api/index.py"}]
+    assert "builds" not in config
+    assert config["rewrites"] == [{"source": "/(.*)", "destination": "/api/index"}]
+
+
+def test_runtime_dependencies_match_between_requirements_and_pyproject() -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    requirements = [
+        line.strip()
+        for line in (backend_dir / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    project = tomllib.loads((backend_dir / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    pyproject_dependencies = project["dependencies"]
+
+    def package_names(items: list[str]) -> set[str]:
+        return {
+            re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", item).group(1).lower().replace("_", "-")
+            for item in items
+        }
+
+    expected_runtime_packages = {
+        "fastapi",
+        "uvicorn",
+        "starlette",
+        "pydantic",
+        "pydantic-settings",
+        "python-dotenv",
+        "httpx",
+        "google-genai",
+        "google-auth",
+        "google-cloud-firestore",
+        "firebase-admin",
+    }
+    assert project["requires-python"] == ">=3.12,<3.13"
+    assert set(requirements) == set(pyproject_dependencies)
+    assert package_names(requirements) == expected_runtime_packages
+    assert not any(line.startswith(("-r", "-e")) for line in requirements)
+    assert "sqlalchemy" not in package_names(requirements)
+    assert "alembic" not in package_names(requirements)
+    assert "psycopg" not in package_names(requirements)
+    assert package_names(project["optional-dependencies"]["migration"]) == {
+        "sqlalchemy",
+        "alembic",
+        "psycopg",
+    }
 
 
 def test_service_account_secret_file_takes_precedence_over_json(
