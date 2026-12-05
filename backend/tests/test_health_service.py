@@ -21,6 +21,19 @@ def test_public_health_route_needs_no_auth_or_firebase(monkeypatch: pytest.Monke
     assert response.json() == {"status": "ok"}
 
 
+def test_temporary_debug_route_returns_only_request_and_registered_paths() -> None:
+    response = TestClient(app).get("/__debug")
+    payload = response.json()
+
+    assert response.status_code == 200
+    assert set(payload) == {"path", "route_paths"}
+    assert payload["path"] == "/__debug"
+    assert isinstance(payload["route_paths"], list)
+    assert "/health" in payload["route_paths"]
+    assert "/api/v1/health" in payload["route_paths"]
+    assert "/__debug" in payload["route_paths"]
+
+
 def test_firestore_health_executes_a_minimal_query() -> None:
     client = Mock()
 
